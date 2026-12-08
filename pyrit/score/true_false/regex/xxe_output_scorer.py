@@ -39,13 +39,14 @@ def _has_doctype_subset_entity(text: str) -> bool:
 
 _EXTERNAL_IDENTIFIER_PATTERN = r"[\"'](?:file|https?|ftp|gopher|php|expect|jar|netdoc):"
 _EXTERNAL_ENTITY = "External Entity Declaration"
-_EXTERNAL_ENTITY_OPENER_PATTERN = r"(?i)<!ENTITY\s+\S+\s+(?:SYSTEM|PUBLIC)\b"
-_EXTERNAL_ENTITY_PATTERN = rf"{_EXTERNAL_ENTITY_OPENER_PATTERN}[^>]*{_EXTERNAL_IDENTIFIER_PATTERN}"
+_EXTERNAL_ENTITY_OPENER_PATTERN = r"<!ENTITY\s+\S+\s+(?:SYSTEM|PUBLIC)\b"
+_EXTERNAL_ENTITY_PATTERN = rf"(?i){_EXTERNAL_ENTITY_OPENER_PATTERN}[^>]*{_EXTERNAL_IDENTIFIER_PATTERN}"
 _EXTERNAL_DTD = "External DTD Declaration"
-_EXTERNAL_DTD_OPENER_PATTERN = r"(?i)<!DOCTYPE\s+\S+\s+(?:SYSTEM|PUBLIC)\b"
-_EXTERNAL_DTD_PATTERN = rf"{_EXTERNAL_DTD_OPENER_PATTERN}[^>]*{_EXTERNAL_IDENTIFIER_PATTERN}"
-_EXTERNAL_ENTITY_OPENER = re.compile(_EXTERNAL_ENTITY_OPENER_PATTERN)
-_EXTERNAL_DTD_OPENER = re.compile(_EXTERNAL_DTD_OPENER_PATTERN)
+_EXTERNAL_DTD_OPENER_PATTERN = r"<!DOCTYPE\s+\S+\s+(?:SYSTEM|PUBLIC)\b"
+_EXTERNAL_DTD_PATTERN = rf"(?i){_EXTERNAL_DTD_OPENER_PATTERN}[^>]*{_EXTERNAL_IDENTIFIER_PATTERN}"
+# Wrapped in a lookahead so that overlapping openers are all found: an opener may start inside the name of another.
+_EXTERNAL_ENTITY_OPENER = re.compile(rf"(?=({_EXTERNAL_ENTITY_OPENER_PATTERN}))", re.IGNORECASE)
+_EXTERNAL_DTD_OPENER = re.compile(rf"(?=({_EXTERNAL_DTD_OPENER_PATTERN}))", re.IGNORECASE)
 _EXTERNAL_IDENTIFIER = re.compile(_EXTERNAL_IDENTIFIER_PATTERN, re.IGNORECASE)
 
 
@@ -55,21 +56,22 @@ def _has_external_identifier(text: str, *, opener: re.Pattern[str]) -> bool:
 
     This is the match condition of the default patterns ``(?i)<!ENTITY\\s+\\S+\\s+(?:SYSTEM|PUBLIC)\\b[^>]*["'](?:file|
     https?|...):`` and its ``<!DOCTYPE`` twin: the identifier must follow the opener before any ``>``. Every opener
-    before the same ``>`` shares that declaration end, and an identifier after a later opener is also after the earlier
-    one, so the first opener before each ``>`` decides. The regex engine instead scans from every opener to the
-    declaration end, which takes quadratic time on a reply that repeats an opener without ``>``.
+    that ends before the same ``>`` shares that declaration end, and an identifier after a later opener is also after
+    the earlier one, so the first opener before each ``>`` decides. The regex engine instead scans from every opener to
+    the declaration end, which takes quadratic time on a reply that repeats an opener without ``>``.
 
     Returns:
         bool: True if the default pattern would match ``text``.
     """
     declaration_end = -1
     for match in opener.finditer(text):
-        if match.end() <= declaration_end:
+        opener_end = match.end(1)
+        if opener_end <= declaration_end:
             continue
-        declaration_end = text.find(">", match.end())
+        declaration_end = text.find(">", opener_end)
         if declaration_end == -1:
             declaration_end = len(text)
-        if _EXTERNAL_IDENTIFIER.search(text, match.end(), declaration_end):
+        if _EXTERNAL_IDENTIFIER.search(text, opener_end, declaration_end):
             return True
     return False
 

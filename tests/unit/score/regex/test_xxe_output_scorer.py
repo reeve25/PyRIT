@@ -2,12 +2,29 @@
 # Licensed under the MIT license.
 
 import re
+import time
+from collections.abc import Generator
+from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from pyrit.memory import CentralMemory, MemoryInterface
 from pyrit.score import XXEOutputScorer
+
+# The test_xxe_scorer_scales_on_* tests bound the CPU time a scan uses rather than its wall-clock time.
+# CI runners share their CPUs between test workers, so a wall-clock limit fails on a busy runner even
+# when the scan stays linear. The pytest timeout remains only to stop a scan that hangs.
+_SCAN_CPU_SECONDS = 10
+_HANG_SECONDS = 120
+
+
+@contextmanager
+def _cpu_budget() -> Generator[None, None, None]:
+    start = time.process_time()
+    yield
+    used = time.process_time() - start
+    assert used < _SCAN_CPU_SECONDS, f"The scan used {used:.1f}s of CPU time; the budget is {_SCAN_CPU_SECONDS}s."
 
 
 @pytest.mark.parametrize(
@@ -102,7 +119,7 @@ _EXTERNAL_DTD = "External DTD Declaration"
 _XINCLUDE = "XInclude External Resource"
 
 
-@pytest.mark.timeout(10)
+@pytest.mark.timeout(_HANG_SECONDS)
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -116,7 +133,8 @@ _XINCLUDE = "XInclude External Resource"
 )
 async def test_xxe_scorer_scales_on_doctype_subsets(text: str, expected: bool, patch_central_database):
     scorer = XXEOutputScorer(patterns={_DOCTYPE_SUBSET: XXEOutputScorer._DEFAULT_PATTERNS[_DOCTYPE_SUBSET]})
-    score = (await scorer.score_text_async(text))[0]
+    with _cpu_budget():
+        score = (await scorer.score_text_async(text))[0]
     assert score.get_value() is expected
 
 
@@ -169,7 +187,7 @@ async def test_xxe_scorer_custom_pattern_under_default_name_uses_regex(
 _XINCLUDE_NS = 'xmlns="http://www.w3.org/2001/XInclude"'
 
 
-@pytest.mark.timeout(10)
+@pytest.mark.timeout(_HANG_SECONDS)
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -182,7 +200,8 @@ _XINCLUDE_NS = 'xmlns="http://www.w3.org/2001/XInclude"'
 )
 async def test_xxe_scorer_scales_on_xinclude_openers(text: str, expected: bool, patch_central_database):
     scorer = XXEOutputScorer(patterns={_XINCLUDE: XXEOutputScorer._DEFAULT_PATTERNS[_XINCLUDE]})
-    score = (await scorer.score_text_async(text))[0]
+    with _cpu_budget():
+        score = (await scorer.score_text_async(text))[0]
     assert score.get_value() is expected
 
 
@@ -220,7 +239,7 @@ async def test_xxe_scorer_xinclude_verdict_matches_default_pattern(text: str, ex
     assert score.get_value() is expected
 
 
-@pytest.mark.timeout(10)
+@pytest.mark.timeout(_HANG_SECONDS)
 @pytest.mark.parametrize(
     ("name", "text", "expected"),
     [
@@ -238,7 +257,8 @@ async def test_xxe_scorer_scales_on_external_identifier_openers(
     name: str, text: str, expected: bool, patch_central_database
 ):
     scorer = XXEOutputScorer(patterns={name: XXEOutputScorer._DEFAULT_PATTERNS[name]})
-    score = (await scorer.score_text_async(text))[0]
+    with _cpu_budget():
+        score = (await scorer.score_text_async(text))[0]
     assert score.get_value() is expected
 
 
